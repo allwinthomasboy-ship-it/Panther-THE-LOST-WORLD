@@ -1,0 +1,412 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PANTHER - THE LOST WORLD</title>
+<style>
+* { box-sizing:border-box; }
+body {
+  margin:0;
+  overflow:hidden;
+  background:#101b17;
+  color:white;
+  font-family:Arial,sans-serif;
+}
+canvas {
+  display:block;
+  width:100vw;
+  height:100vh;
+}
+#hud {
+  position:fixed;
+  top:15px;
+  left:15px;
+  background:#07130dcc;
+  padding:15px;
+  border:1px solid #3a8060;
+  border-radius:12px;
+  min-width:190px;
+  pointer-events:none;
+}
+#hud h2 { margin:0 0 8px;color:#65f5a5; }
+#mission {
+  position:fixed;
+  top:15px;
+  right:15px;
+  background:#07130dcc;
+  padding:14px;
+  border-radius:12px;
+  border:1px solid #3a8060;
+}
+#message {
+  position:fixed;
+  bottom:35px;
+  left:50%;
+  transform:translateX(-50%);
+  background:#07130ddd;
+  padding:12px 22px;
+  border-radius:10px;
+  text-align:center;
+}
+#map {
+  position:fixed;
+  right:15px;
+  bottom:15px;
+  width:145px;
+  height:145px;
+  border:2px solid #65f5a5;
+  border-radius:10px;
+  background:#15291e;
+}
+#start {
+  position:fixed;
+  inset:0;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  background:linear-gradient(#04120bc9,#04120bf0);
+  z-index:5;
+  text-align:center;
+}
+.panel {
+  padding:35px;
+  max-width:450px;
+  width:90%;
+  background:#10251b;
+  border:1px solid #65f5a5;
+  border-radius:18px;
+}
+button {
+  background:#65f5a5;
+  border:0;
+  padding:14px 30px;
+  border-radius:8px;
+  font-size:17px;
+  font-weight:bold;
+  cursor:pointer;
+}
+</style>
+</head>
+<body>
+
+<canvas id="game"></canvas>
+
+<div id="hud">
+<h2>🐆 PANTHER</h2>
+<div>Location: <span id="location">Forest</span></div>
+<div>Energy: <span id="energy">100</span>%</div>
+<div>Crystals: <span id="score">0</span>/10</div>
+<div>Time: <span id="clock">08:00</span></div>
+</div>
+
+<div id="mission">
+<b>MAIN MISSION</b>
+<p id="objective">Find 10 ancient crystals.</p>
+<small>Explore the Lost World</small>
+</div>
+
+<canvas id="map"></canvas>
+
+<div id="message">Explore the mysterious world!</div>
+
+<div id="start">
+<div class="panel">
+<h1 style="color:#65f5a5">🐆 PANTHER</h1>
+<h2>THE LOST WORLD</h2>
+<p>Explore mysterious forests, discover ancient ruins and find hidden crystals.</p>
+<p>WASD / Arrow keys to move<br>SHIFT to sprint<br>E to explore nearby landmarks</p>
+<button onclick="startGame()">START ADVENTURE</button>
+</div>
+</div>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const map = document.getElementById("map");
+const mctx = map.getContext("2d");
+
+function resize(){
+ canvas.width=innerWidth;
+ canvas.height=innerHeight;
+}
+resize();
+addEventListener("resize",resize);
+
+const WORLD = 3200;
+const player = {x:1600,y:1600,speed:3,energy:100};
+let crystals=0;
+let gameStarted=false;
+let elapsed=0;
+let lastTime=performance.now();
+let keys={};
+let messageTimer=0;
+
+const rand=(a,b)=>Math.random()*(b-a)+a;
+const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+
+// Create a deterministic-looking world using seeded positions.
+let trees=[];
+let objects=[];
+let crystalsList=[];
+
+for(let i=0;i<450;i++){
+ let x=rand(40,WORLD-40),y=rand(40,WORLD-40);
+ trees.push({x,y,r:rand(12,25)});
+}
+
+const landmarks=[
+ {x:500,y:500,name:"Ancient Temple",color:"#d8b66b"},
+ {x:2600,y:600,name:"Mountain Camp",color:"#a8b8d0"},
+ {x:650,y:2550,name:"Forgotten Village",color:"#bd9869"},
+ {x:2600,y:2500,name:"Crystal Cave",color:"#66e5ff"},
+ {x:1600,y:800,name:"Great Waterfall",color:"#50bce9"}
+];
+
+for(let i=0;i<10;i++){
+ crystalsList.push({
+  x:rand(100,WORLD-100),
+  y:rand(100,WORLD-100),
+  found:false
+ });
+}
+
+function startGame(){
+ gameStarted=true;
+ document.getElementById("start").style.display="none";
+ showMessage("Your adventure begins!");
+ lastTime=performance.now();
+ requestAnimationFrame(loop);
+}
+
+function showMessage(text){
+ document.getElementById("message").textContent=text;
+ messageTimer=180;
+}
+
+addEventListener("keydown",e=>{
+ keys[e.key.toLowerCase()]=true;
+ if(["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"," "].includes(e.key))
+ e.preventDefault();
+ if(e.key.toLowerCase()==="e") interact();
+});
+addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
+
+function interact(){
+ let nearest=null,dist=100;
+ for(let l of landmarks){
+  let d=distance(player,l);
+  if(d<dist){dist=d;nearest=l;}
+ }
+ if(nearest){
+  showMessage("Discovered: "+nearest.name+"!");
+ }else{
+  showMessage("Explore further to discover landmarks.");
+ }
+}
+
+function terrain(x,y){
+ let n=Math.sin(x*.002)*Math.cos(y*.002);
+ if(n>.75)return "#657a48";
+ if(n<-.75)return "#354d62";
+ return "#365b39";
+}
+
+function drawWorld(camX,camY){
+ ctx.fillStyle="#31553a";
+ ctx.fillRect(0,0,canvas.width,canvas.height);
+
+ const tile=100;
+ let sx=Math.floor(camX/tile)*tile;
+ let sy=Math.floor(camY/tile)*tile;
+
+ for(let x=sx;x<camX+canvas.width+tile;x+=tile){
+  for(let y=sy;y<camY+canvas.height+tile;y+=tile){
+   ctx.fillStyle=terrain(x,y);
+   ctx.fillRect(x-camX,y-camY,tile,tile);
+   ctx.fillStyle="#ffffff09";
+   ctx.fillRect(x-camX,y-camY,tile,tile);
+  }
+ }
+
+ // River
+ ctx.beginPath();
+ ctx.moveTo(0-camX,1200-camY);
+ ctx.bezierCurveTo(
+  800-camX,1000-camY,
+  1900-camX,1550-camY,
+  3200-camX,1200-camY
+ );
+ ctx.strokeStyle="#358cba";
+ ctx.lineWidth=85;
+ ctx.stroke();
+
+ // Trees
+ for(let t of trees){
+  if(t.x<camX-50||t.x>camX+canvas.width+50||
+     t.y<camY-50||t.y>camY+canvas.height+50)continue;
+  let x=t.x-camX,y=t.y-camY;
+  ctx.fillStyle="#513a27";
+  ctx.fillRect(x-4,y,8,18);
+  ctx.beginPath();
+  ctx.arc(x,y,t.r,0,Math.PI*2);
+  ctx.fillStyle="#17472b";
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(x-5,y-5,t.r*.55,0,Math.PI*2);
+  ctx.fillStyle="#28663a";
+  ctx.fill();
+ }
+
+ // Landmarks
+ for(let l of landmarks){
+  let x=l.x-camX,y=l.y-camY;
+  if(x<-100||x>canvas.width+100||y<-100||y>canvas.height+100)continue;
+  ctx.fillStyle=l.color;
+  ctx.fillRect(x-30,y-25,60,50);
+  ctx.fillStyle="#263326";
+  ctx.fillRect(x-15,y-15,30,40);
+  ctx.fillStyle="white";
+  ctx.font="12px Arial";
+  ctx.textAlign="center";
+  ctx.fillText(l.name,x,y-38);
+ }
+
+ // Crystals
+ for(let c of crystalsList){
+  if(c.found)continue;
+  let x=c.x-camX,y=c.y-camY;
+  if(x<-30||x>canvas.width+30||y<-30||y>canvas.height+30)continue;
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.rotate(Math.PI/4);
+  ctx.fillStyle="#62efff";
+  ctx.shadowBlur=18;
+  ctx.shadowColor="#00eaff";
+  ctx.fillRect(-9,-9,18,18);
+  ctx.restore();
+ }
+}
+
+function drawPlayer(){
+ let x=canvas.width/2,y=canvas.height/2;
+ ctx.fillStyle="#0008";
+ ctx.beginPath();
+ ctx.ellipse(x,y+13,17,8,0,0,Math.PI*2);
+ ctx.fill();
+
+ ctx.fillStyle="#f2c38c";
+ ctx.beginPath();
+ ctx.arc(x,y-10,10,0,Math.PI*2);
+ ctx.fill();
+
+ ctx.fillStyle="#202a29";
+ ctx.beginPath();
+ ctx.roundRect(x-11,y,22,27,6);
+ ctx.fill();
+
+ ctx.fillStyle="#65f5a5";
+ ctx.fillRect(x-5,y+5,10,4);
+}
+
+function update(){
+ let dx=0,dy=0;
+ if(keys["w"]||keys["arrowup"])dy--;
+ if(keys["s"]||keys["arrowdown"])dy++;
+ if(keys["a"]||keys["arrowleft"])dx--;
+ if(keys["d"]||keys["arrowright"])dx++;
+
+ let moving=dx!==0||dy!==0;
+ let sprint=keys["shift"]&&player.energy>0&&moving;
+ let speed=sprint?5:3;
+
+ if(moving){
+  let len=Math.hypot(dx,dy);
+  dx/=len;dy/=len;
+  player.x+=dx*speed;
+  player.y+=dy*speed;
+ }
+ if(sprint)player.energy=Math.max(0,player.energy-.12);
+ else player.energy=Math.min(100,player.energy+.045);
+
+ player.x=Math.max(20,Math.min(WORLD-20,player.x));
+ player.y=Math.max(20,Math.min(WORLD-20,player.y));
+
+ for(let c of crystalsList){
+  if(!c.found&&distance(player,c)<35){
+   c.found=true;
+   crystals++;
+   showMessage("✨ Crystal discovered! "+crystals+"/10");
+   if(crystals===10){
+    document.getElementById("objective").textContent="Mission completed!";
+    showMessage("🏆 YOU DISCOVERED ALL 10 CRYSTALS!");
+   }
+  }
+ }
+}
+
+function updateHUD(){
+ document.getElementById("energy").textContent=Math.round(player.energy);
+ document.getElementById("score").textContent=crystals;
+ let nearest="Wilderness";
+ for(let l of landmarks){
+  if(distance(player,l)<180)nearest=l.name;
+ }
+ if(distance(player,{x:1600,y:1600})<400)nearest="Forest";
+ document.getElementById("location").textContent=nearest;
+
+ let minutes=Math.floor(elapsed/60);
+ let hours=(8+Math.floor(minutes/60))%24;
+ let mins=minutes%60;
+ document.getElementById("clock").textContent=
+ String(hours).padStart(2,"0")+":"+String(mins).padStart(2,"0");
+}
+
+function drawMap(){
+ mctx.clearRect(0,0,145,145);
+ mctx.fillStyle="#183c28";
+ mctx.fillRect(0,0,145,145);
+ mctx.fillStyle="#3985aa";
+ mctx.fillRect(0,52,145,8);
+ for(let l of landmarks){
+  mctx.fillStyle="#e8ca72";
+  mctx.fillRect(l.x/WORLD*145-2,l.y/WORLD*145-2,5,5);
+ }
+ for(let c of crystalsList){
+  if(!c.found){
+   mctx.fillStyle="#62efff";
+   mctx.fillRect(c.x/WORLD*145,c.y/WORLD*145,3,3);
+  }
+ }
+ mctx.fillStyle="#ff5858";
+ mctx.beginPath();
+ mctx.arc(player.x/WORLD*145,player.y/WORLD*145,4,0,Math.PI*2);
+ mctx.fill();
+}
+
+function loop(now){
+ if(!gameStarted)return;
+ let dt=Math.min((now-lastTime)/1000,.05);
+ lastTime=now;
+ elapsed+=dt*12;
+
+ update();
+
+ let camX=Math.max(0,Math.min(WORLD-canvas.width,player.x-canvas.width/2));
+ let camY=Math.max(0,Math.min(WORLD-canvas.height,player.y-canvas.height/2));
+
+ drawWorld(camX,camY);
+ drawPlayer();
+ drawMap();
+ updateHUD();
+
+ if(messageTimer>0)messageTimer--;
+ else document.getElementById("message").textContent=
+ "Explore the world • Find the glowing crystals";
+
+ requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
